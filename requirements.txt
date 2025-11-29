@@ -1,0 +1,227 @@
+Prompt — Build a Fully Production-Ready MERN Notes-Sharing & Monetization Platform for Coaching Institutes (Paid + Free PDFs)
+
+Project Goal
+Create a high-performance, secure, and visually polished MERN-stack web application that allows coaching institutes to sell and distribute educational PDFs (class notes, test papers, DPPs, modules) with zero friction for buyers.
+
+Key differentiators from typical notes apps:
+• No mandatory user registration for buyers (anonymous checkout with only email + mobile)
+• Instant downloadable PDFs after payment (no waiting for email links, no expiring URLs)
+• Admin-only backend with seeded credentials
+• Razorpay INR integration with webhook fallback
+• All files stored securely in MongoDB Atlas GridFS
+• Modern, mobile-first UI with MUI + subtle 3D/animated enhancements (react-three-fiber)
+• Deploy-ready for Vercel (frontend) + Render (backend)
+
+Core User Stories
+As a Student/Parent:
+• Browse & filter materials by Class (1–12), Exam (JEE/NEET/OLYMPIAD/Foundation), Subject, Tags, Price (Free/Paid)
+• View detailed page with cover, description, first-page preview, sample pages (optional), price badge
+• Download free materials instantly after entering email/mobile + CAPTCHA
+• Purchase paid materials via Razorpay (prefilled email/mobile), get immediate download on success
+
+As an Institute Admin:
+• Secure login (seeded credentials)
+• Upload / edit / delete / version materials
+• Set prices, mark featured, add tags
+• View real-time sales dashboard, order list, export CSV
+• Trigger refund notes (manual or via Razorpay API)
+
+Must-Have Features
+
+1. Public Catalogue & Discovery
+   - Responsive grid/list view with infinite scroll or pagination
+   - Advanced filters & full-text search (MongoDB text index on title, description, tags)
+   - Featured carousel on homepage
+   - Category landing pages (Class 10, JEE Physics, etc.)
+
+2. Material Detail Page
+   - Large cover image + title + metadata chips
+   - Rich description (Markdown support optional)
+   - First-page preview (high-res PNG/JPG)
+   - Optional sample pages slider
+   - Clear "Free" badge or "Buy for ₹99" button
+   - Related materials section
+
+3. Checkout & Payment Flow
+   Free:
+   → Click "Download Free" → Modal (email, mobile, reCAPTCHA v3) → Instant download + record lead
+
+   Paid:
+   → Click "Buy Now" → Checkout modal (email, mobile, reCAPTCHA) → Razorpay Checkout (prefilled) → Success → Immediate download + thank-you page
+
+4. Download Security (Critical)
+   • Never expose direct GridFS URLs
+   • Paid downloads: serve only if valid Order exists with matching razorpayPaymentId
+   • Route: GET /api/download/paid/:orderId → verify order → stream file from GridFS
+   • Free downloads: GET /api/download/free/:materialId → optional lead capture → stream file
+   • Randomize filename on disk (e.g., uuid.pdf) + Content-Disposition header with original title
+
+5. Admin Panel (Separate route /admin)
+   - Modern dashboard with MUI + charts (recharts or MUI X Charts)
+   - Metrics cards: Total Revenue, Today’s Sales, Total Orders, Top Materials
+   - Materials management (CRUD + versioning + bulk actions)
+   - Orders table with filters + CSV export
+   - Refund initiation (optional Razorpay refund API call)
+
+6. File Handling & Processing
+   - PDFs stored in GridFS (max 100 MB per file recommended)
+   - Automatic extraction of first page as preview image on upload (use pdfjs-dist + canvas or pdf-lib)
+   - Cover image upload (stored in GridFS or UploadThing/Cloudinary if you prefer — GridFS is acceptable)
+   - Support versioning (old files preserved)
+
+Tech Stack (Locked)
+
+Frontend:
+• React 18 + Vite (faster than CRA)
+• MUI v5 + custom theme (institute branding)
+• React Router v6
+• Zustand or React Query for state management
+• Axios + interceptors
+• Framer Motion for animations
+• react-three-fiber + @react-three/drei for subtle 3D hero or floating cards (optional but highly desired for premium feel)
+• react-hot-toast for notifications
+• react-helmet-async for SEO
+
+Backend:
+• Node.js 20 + Express
+• Mongoose 8+
+• GridFSBucket (native driver preferred over multer-gridfs-storage)
+• Razorpay Node SDK
+• bcryptjs, jsonwebtoken, cookie-parser
+• express-rate-limit, helmet, cors, compression
+• winston + morgan for logging
+• reCAPTCHA verification (google-recaptcha)
+• dotenv + env validation (zod or envalid)
+
+Database (MongoDB Atlas):
+• Collections: Materials, Orders, Downloads (optional analytics), Admin (if multi-admin later)
+• Indexes: text index on Material (title + description + tags), compound indexes for filters
+
+Deployment:
+• Frontend → Vercel (with proper rewrites for /admin)
+• Backend → Render.com (Web Service with persistent disk if needed, but GridFS doesn't require it)
+• Custom domain + SSL automatic
+
+Full Environment Variables (.env.backend)
+PORT=5000
+NODE_ENV=production
+MONGODB_URI=...
+JWT_SECRET=very_strong_random_64_chars
+JWT_EXPIRES_IN=7d
+
+ADMIN_USERNAME=admin@yourinstitute.com
+ADMIN_PASSWORD_PLAIN=SuperSecret123!        # Hashed on first start if not exists
+
+RAZORPAY_KEY_ID=rzp_live_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=webhook_secret_123
+
+RECAPTCHA_SITE_KEY=...
+RECAPTCHA_SECRET_KEY=...
+
+FRONTEND_URL=https://notes.yourinstitute.com
+BACKEND_URL=https://api-notes.yourinstitute.com
+
+Detailed Mongoose Schemas (with indexes)
+
+MaterialSchema
+{
+  title: { type: String, required: true, trim: true },
+  description: { type: String, required: true },
+  subject: String,
+  classLevel: String,        // "9", "10", "11", "12", "JEE", "NEET"
+  category: { type: String, enum: ["Class", "JEE", "NEET", "Foundation", "Olympiad"] },
+  priceINR: { type: Number, min: 0, default: 0 },
+  tags: [String],
+  coverImageId: ObjectId,          // GridFS
+  previewImageId: ObjectId,        // First page
+  pdfFileId: ObjectId,             // Current version
+  fileNameOriginal: String,        // For Content-Disposition
+  versions: [{
+    pdfFileId: ObjectId,
+    versionNote: String,
+    uploadedAt: { type: Date, default: Date.now }
+  }],
+  isFeatured: { type: Boolean, default: false },
+  downloadCount: { type: Number, default: 0 },
+  uploadedBy: String,
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+}
+Indexes: text('title description tags'), { classLevel: 1, category: 1, priceINR: 1 }, { isFeatured: -1 }
+
+OrderSchema
+{
+  razorpayPaymentId: { type: String, unique: true },
+  razorpayOrderId: String,
+  material: { type: ObjectId, ref: 'Material' },
+  buyerEmail: { type: String, lowercase: true },
+  buyerMobile: String,
+  amountPaidINR: Number,
+  status: { type: String, enum: ['captured', 'refunded', 'failed'], default: 'captured' },
+  createdAt: { type: Date, default: Date.now }
+}
+
+API Endpoints (with HTTP methods & access)
+
+Public Routes
+GET     /api/materials              → paginated + filters + search
+GET     /api/materials/featured
+GET     /api/materials/:id
+GET     /api/materials/:id/preview  → streams preview image
+POST    /api/checkout/free          → body: {materialId, email, mobile} + captcha → returns download URL or stream
+POST    /api/checkout/create-order  → creates Razorpay order
+POST    /api/checkout/verify        → verify signature + create Order + return one-time download token
+GET     /api/download/free/:materialId
+GET     /api/download/paid/:orderId → protected download
+
+Admin Routes (JWT + isAdmin middleware)
+POST    /api/admin/login
+POST    /api/admin/materials        → multipart upload + auto preview generation
+PUT     /api/admin/materials/:id
+DELETE  /api/admin/materials/:id
+GET     /api/admin/orders
+GET     /api/admin/orders/csv
+POST    /api/admin/refund/:orderId  → optional Razorpay refund API
+
+Webhooks
+POST    /api/webhooks/razorpay      → verify signature → fallback capture if needed
+
+Security & Performance Hard Requirements
+• reCAPTCHA v3 on all checkout actions (score threshold 0.5)
+• Rate limiting: 10 checkout attempts/IP/15min, 100 downloads/IP/hour
+• Helmet + CORS only from allowed origin
+• All IDs are MongoDB ObjectId (never expose GridFS file._id directly)
+• PDF validation on upload (magic bytes + size limit 50–100 MB)
+• Streaming responses for large files (do not load entire PDF in memory)
+• Proper error handling + logging
+
+UI/UX Requirements (Non-Negotiable for Premium Feel)
+• Fully mobile-responsive (90+ Lighthouse mobile score)
+• Custom MUI theme with institute colors (provide color palette or default blue/indigo)
+• Smooth page transitions (Framer Motion)
+• At least one tasteful 3D element (e.g., floating 3D book on homepage, 3D cards on hover)
+• Loading skeletons everywhere
+• Dark mode toggle (optional but preferred)
+
+Deliverables
+1. Complete monorepo with /frontend and /backend folders
+2. Detailed README.md with:
+   - Full local setup steps
+   - How to seed admin
+   - Razorpay test cards list
+   - Webhook setup guide
+   - Deployment checklist for Render + Vercel
+3. Postman collection or OpenAPI spec
+4. Basic unit + integration tests for payment flow and download protection
+5. Optional: Docker Compose for local development
+
+Bonus (High Value, Include if Time Permits)
+• Bulk upload via CSV + ZIP
+• Email receipt after purchase (using Resend or Nodemailer)
+• Download count analytics per material
+• Simple affiliate/referral tracking
+• Sitemap.xml + SEO meta tags
+
+Final Instruction to Developer
+Deliver a clean, well-documented, production-ready codebase that can go live with real payments within hours of deployment. Prioritize security of paid downloads and a buttery-smooth user experience. The subtle 3D touches should feel premium, not gimmicky.
